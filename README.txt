@@ -2,7 +2,7 @@
 Tags: gravity forms, lead attribution, analytics, campaigns, reporting
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 4.5.30
+Stable tag: 4.5.31
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -172,6 +172,11 @@ original submitted fields or stored tracking evidence. Backup restore is a
 separate explicit operation that can restore saved tracking metadata.
 
 == Changelog ==
+
+= 4.5.31 =
+* Hide estimated Cost Per Lead in PDFs by default; re-enable it in Scheduled Reports > Report Metrics.
+* Keep saved budgets and dashboard Cost Per Lead unchanged.
+* Move optional Paid Lead Details directly below the Paid Leads summary.
 
 = 4.5.30 =
 * Added public GitHub stable-release updates with version-pinned ZIP downloads.
@@ -397,6 +402,10 @@ separate explicit operation that can restore saved tracking metadata.
 * Added reclassification support for the v4 data model.
 
 == Upgrade Notice ==
+
+= 4.5.31 =
+Newly generated PDFs omit Cost Per Lead unless enabled in Scheduled Reports.
+Existing report files, lead data, budgets, and dashboard metrics are unchanged.
 
 = 4.5.30 =
 Manually install this release once to enable future GitHub-backed updates.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Calico Lead Intelligence
  * Description: Lead attribution and diagnostics for Gravity Forms, including first-touch and last-touch source tracking, campaign reporting, and WordPress dashboards.
- * Version: 4.5.30
+ * Version: 4.5.31
  * Update URI: https://github.com/CalicoDesignCo/calico-lead-intelligence
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -14,7 +14,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'CLI_VERSION', '4.5.30' );
+define( 'CLI_VERSION', '4.5.31' );
 define( 'CLI_CATALOG_VERSION', '2.3.4' );
 define( 'CLI_REPORT_STORAGE_VERSION', '2' );
 define( 'CLI_REPORT_CACHE_SCHEMA', '11' );
@@ -2397,7 +2397,8 @@ LEAD SOURCE
         echo '<h3>Sections</h3><div class="cli-report-section-grid">';
         $section_labels = $this->report_section_labels();
         foreach ( $section_labels as $key => $label ) echo '<label><input type="checkbox" name="sections[]" value="' . esc_attr( $key ) . '" ' . checked( in_array( $key, $settings['sections'], true ), true, false ) . '> ' . esc_html( $label ) . '</label>';
-        echo '</div><h3>Lead Details</h3><p><label><input type="checkbox" name="include_paid_leads" value="1" ' . checked( ! empty( $settings['include_paid_leads'] ), true, false ) . '> Include paid lead details at the end of the PDF</label></p><p class="description">Includes date, name, email, mapped source, channel, mapped campaign, and form for paid leads in the reporting period. This may expose personal information and is off by default.</p>';
+        echo '</div><h3>Report Metrics</h3><p><label><input type="checkbox" name="include_cost_per_lead" value="1" ' . checked( ! empty( $settings['include_cost_per_lead'] ), true, false ) . '> Include estimated Cost Per Lead in PDF reports</label></p><p class="description">Off by default. Uses the saved client budget; dashboard CPL and budget settings are unchanged.</p>';
+        echo '<h3>Lead Details</h3><p><label><input type="checkbox" name="include_paid_leads" value="1" ' . checked( ! empty( $settings['include_paid_leads'] ), true, false ) . '> Include paid lead details below the Paid Leads summary in the PDF</label></p><p class="description">Includes date, name, email, mapped source, channel, mapped campaign, and form for paid leads in the reporting period. This may expose personal information and is off by default.</p>';
         echo '<p><button type="submit" class="button button-primary">Save Schedule</button></p></form>';
         echo '<hr><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
         wp_nonce_field( 'cli_send_test_report' );
@@ -2450,6 +2451,7 @@ LEAD SOURCE
             'comparison_mode' => $comparison_mode,
             'compare' => 'off' !== $comparison_mode,
             'include_paid_leads' => ! empty( $_POST['include_paid_leads'] ),
+            'include_cost_per_lead' => ! empty( $_POST['include_cost_per_lead'] ),
             'business_name' => sanitize_text_field( wp_unslash( $_POST['business_name'] ?? get_bloginfo( 'name' ) ) ),
             'logo_id' => $logo_id,
             'agency_name' => sanitize_text_field( wp_unslash( $_POST['agency_name'] ?? 'Calico Design' ) ),
@@ -2508,6 +2510,7 @@ LEAD SOURCE
             'comparison_mode' => 'previous',
             'compare' => true,
             'include_paid_leads' => false,
+            'include_cost_per_lead' => false,
             'business_name' => get_bloginfo( 'name' ),
             'logo_id' => 0,
             'agency_name' => 'Calico Design',
@@ -2539,6 +2542,7 @@ LEAD SOURCE
         $settings['weekday'] = min( 7, max( 1, absint( $settings['weekday'] ?? 1 ) ) );
         $settings['week_start'] = min( 7, max( 1, absint( $settings['week_start'] ?? 7 ) ) );
         $settings['include_paid_leads'] = ! empty( $settings['include_paid_leads'] );
+        $settings['include_cost_per_lead'] = ! empty( $settings['include_cost_per_lead'] );
         $settings['logo_id'] = absint( $settings['logo_id'] ?? 0 );
         $settings['agency_name'] = sanitize_text_field( $settings['agency_name'] ?? 'Calico Design' ) ?: 'Calico Design';
         $settings['footer'] = sanitize_text_field( $settings['footer'] ?? '' );
@@ -2830,18 +2834,23 @@ LEAD SOURCE
         $comparison_short_label = 'year_over_year' === ( $settings['comparison_mode'] ?? '' ) ? 'same period last year' : 'previous period';
         if ( $previous_period ) $pdf->line( ucfirst( $this->comparison_mode_label( $settings['comparison_mode'] ?? 'previous' ) ) . ': ' . $previous_period['display'], 9, false );
         $pdf->spacer( 14 );
-        $pdf->section_header( 'Executive Summary', 'A clear view of lead volume, paid performance, and estimated acquisition cost.', $accent );
-        $cpl = $this->cost_per_lead_calculation( $period, $stats['paid_total'] );
+        $include_cpl = ! empty( $settings['include_cost_per_lead'] );
+        $pdf->section_header( 'Executive Summary', $include_cpl ? 'A clear view of lead volume, paid performance, and estimated acquisition cost.' : 'A clear view of lead volume and paid performance.', $accent );
         $paid_share = $stats['total'] ? round( ( (int) $stats['paid_total'] / (int) $stats['total'] ) * 100, 1 ) . '%' : '0%';
-        $pdf->metric_cards( [
+        $metrics = [
             [ 'value'=>(int) $stats['total'], 'label'=>'Total Leads' ],
             [ 'value'=>(int) $stats['paid_total'], 'label'=>'Paid Leads' ],
             [ 'value'=>$paid_share, 'label'=>'Paid Lead Share' ],
-            [ 'value'=>$cpl['available'] ? '$' . number_format_i18n( $cpl['cost_per_lead'], 2 ) : 'Not set', 'label'=>'Est. Cost / Paid Lead' ],
-        ], $accent );
+        ];
+        if ( $include_cpl ) {
+            $cpl = $this->cost_per_lead_calculation( $period, $stats['paid_total'] );
+            $metrics[] = [ 'value'=>$cpl['available'] ? '$' . number_format_i18n( $cpl['cost_per_lead'], 2 ) : 'Not set', 'label'=>'Est. Cost / Paid Lead' ];
+        }
+        $pdf->metric_cards( $metrics, $accent );
         $this->pdf_metric_line( $pdf, 'Total Leads', $stats['total'], $previous ? $previous['total'] : null, $accent, $comparison_short_label );
         $this->pdf_metric_line( $pdf, 'Paid Leads', $stats['paid_total'], $previous ? $previous['paid_total'] : null, $accent, $comparison_short_label );
-        $this->pdf_cost_per_lead_line( $pdf, $period, $stats['paid_total'], $accent );
+        $this->pdf_paid_lead_details( $pdf, $settings, $period, $paid_leads, $accent );
+        if ( $include_cpl ) $this->pdf_cost_per_lead_line( $pdf, $period, $stats['paid_total'], $accent );
 
         $labels = $this->report_section_labels();
         $panels = [];
@@ -2871,6 +2880,11 @@ LEAD SOURCE
                 $pdf->list_panel( $panel_pair[0]['title'], $panel_pair[0]['items'], $accent );
             }
         }
+        if ( ! empty( $settings['footer'] ) ) { $pdf->rule(); $pdf->line( $settings['footer'], 9, false ); }
+        return $pdf->output();
+    }
+
+    private function pdf_paid_lead_details( $pdf, $settings, $period, $paid_leads, $accent ) {
         if ( ! empty( $settings['include_paid_leads'] ) ) {
             $pdf->spacer( 8 );
             $pdf->ensure_space( 124 );
@@ -2895,9 +2909,8 @@ LEAD SOURCE
             } else {
                 $pdf->line( 'No paid leads were recorded for this reporting period.', 10, false );
             }
+            $pdf->spacer( 12 );
         }
-        if ( ! empty( $settings['footer'] ) ) { $pdf->rule(); $pdf->line( $settings['footer'], 9, false ); }
-        return $pdf->output();
     }
 
     private function pdf_cost_per_lead_line( $pdf, $period, $paid_leads, $accent = '#2271b1' ) {

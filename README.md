@@ -35,6 +35,10 @@ Browser storage, UTM/click identifiers, journeys, and optionally names/emails in
 
 GPL-2.0-or-later. See [LICENSE](LICENSE). Public source can be inspected, copied, and modified under those terms.
 
+## Version 4.5.31
+
+PDF Cost Per Lead is off by default. Enable **Scheduled Reports > Report Metrics > Include estimated Cost Per Lead in PDF reports** to restore it. Saved budgets and dashboard CPL are unchanged. Optional Paid Lead Details now follows the Paid Leads summary, before the other report sections. Existing PDFs are not rewritten.
+
 ## Version 4.5.30
 
 Adds the GitHub updater and public release documentation, preserving 4.5.29's temporary Pro gate. No attribution rules changed.
