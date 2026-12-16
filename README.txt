@@ -2,7 +2,7 @@
 Tags: gravity forms, lead attribution, analytics, campaigns, reporting
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 4.5.32
+Stable tag: 4.5.33
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -172,6 +172,9 @@ original submitted fields or stored tracking evidence. Backup restore is a
 separate explicit operation that can restore saved tracking metadata.
 
 == Changelog ==
+
+= 4.5.33 =
+* PDFs now show Paid Leads by Source below the summary, with counts, shares of paid leads and a total. Individual lead details remain optional.
 
 = 4.5.32 =
 * PDFs now show three summary cards followed by optional Paid Lead Details, with Lead Sources and Lead Channels last when selected. Cost Per Lead is dashboard-only, regardless of prior report settings.
@@ -405,6 +408,9 @@ separate explicit operation that can restore saved tracking metadata.
 * Added reclassification support for the v4 data model.
 
 == Upgrade Notice ==
+
+= 4.5.33 =
+PDFs now show Paid Leads by Source below the summary, with counts, shares of paid leads and a total. Individual lead details remain optional.
 
 = 4.5.32 =
 PDFs now show three summary cards followed by optional Paid Lead Details, with Lead Sources and Lead Channels last when selected. Cost Per Lead is dashboard-only, regardless of prior report settings.

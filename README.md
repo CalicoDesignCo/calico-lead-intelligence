@@ -35,6 +35,10 @@ Browser storage, UTM/click identifiers, journeys, and optionally names/emails in
 
 GPL-2.0-or-later. See [LICENSE](LICENSE). Public source can be inspected, copied, and modified under those terms.
 
+## Version 4.5.33
+
+PDFs now show Paid Leads by Source below the summary, with counts, shares of paid leads and a total. Individual lead details remain optional.
+
 ## Version 4.5.32
 
 PDFs now show three summary cards followed by optional Paid Lead Details, with Lead Sources and Lead Channels last when selected. Cost Per Lead is dashboard-only, regardless of prior report settings.

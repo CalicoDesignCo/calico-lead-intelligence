@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Calico Lead Intelligence
  * Description: Lead attribution and diagnostics for Gravity Forms, including first-touch and last-touch source tracking, campaign reporting, and WordPress dashboards.
- * Version: 4.5.32
+ * Version: 4.5.33
  * Update URI: https://github.com/CalicoDesignCo/calico-lead-intelligence
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -14,7 +14,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'CLI_VERSION', '4.5.32' );
+define( 'CLI_VERSION', '4.5.33' );
 define( 'CLI_CATALOG_VERSION', '2.3.4' );
 define( 'CLI_REPORT_STORAGE_VERSION', '2' );
 define( 'CLI_REPORT_CACHE_SCHEMA', '11' );
@@ -248,7 +248,7 @@ final class CLI_Simple_PDF {
     /**
      * Render a compact, multi-page table and repeat its header after page breaks.
      */
-    public function table( $headers, $rows, $widths, $font_size = 7, $leading = 9, $accent = '#2271b1' ) {
+    public function table( $headers, $rows, $widths, $font_size = 7, $leading = 9, $accent = '#2271b1', $bold_total = false ) {
         $columns = min( count( (array) $headers ), count( (array) $widths ) );
         if ( $columns < 1 ) return;
         $headers = array_slice( array_values( (array) $headers ), 0, $columns );
@@ -256,14 +256,14 @@ final class CLI_Simple_PDF {
         if ( $this->y < 92 ) $this->new_page();
         $this->draw_table_row( $headers, $widths, 20, $font_size, $leading, true, true, $accent );
         $alternate = false;
-        foreach ( (array) $rows as $row ) {
+        foreach ( (array) $rows as $index => $row ) {
             $cells = array_slice( array_pad( array_values( (array) $row ), $columns, '' ), 0, $columns );
             $height = $this->table_row_height( $cells, $widths, $font_size, $leading );
             if ( $this->y - $height < 58 ) {
                 $this->new_page();
                 $this->draw_table_row( $headers, $widths, 20, $font_size, $leading, true, true, $accent );
             }
-            $this->draw_table_row( $cells, $widths, $height, $font_size, $leading, false, $alternate, '' );
+            $this->draw_table_row( $cells, $widths, $height, $font_size, $leading, $bold_total && $index === array_key_last( $rows ), $alternate, '' );
             $alternate = ! $alternate;
         }
     }
@@ -2839,6 +2839,7 @@ LEAD SOURCE
             [ 'value'=>$paid_share, 'label'=>'Paid Lead Share' ],
         ];
         $pdf->metric_cards( $metrics, $accent );
+        $this->pdf_paid_sources( $pdf, $stats, $accent );
         $this->pdf_paid_lead_details( $pdf, $settings, $period, $paid_leads, $accent );
 
         $labels = $this->report_section_labels();
@@ -2873,6 +2874,29 @@ LEAD SOURCE
         }
         if ( ! empty( $settings['footer'] ) ) { $pdf->rule(); $pdf->line( $settings['footer'], 9, false ); }
         return $pdf->output();
+    }
+
+    private function pdf_paid_sources( $pdf, $stats, $accent ) {
+        $total = (int) $stats['paid_total'];
+        if ( ! $total ) return;
+
+        $sources = [];
+        foreach ( $stats['paid_sources'] as $source => $count ) {
+            $label = $this->notification_source_heading( $source, 'Paid' );
+            $sources[$label] = ( $sources[$label] ?? 0 ) + (int) $count;
+        }
+        arsort( $sources, SORT_NUMERIC );
+        $rows = [];
+        foreach ( $sources as $label => $count ) {
+            $rows[] = [ $label, $count, round( 100 * $count / $total, 1 ) . '%' ];
+        }
+        $rows[] = [ 'Total', $total, '100%' ];
+
+        $pdf->spacer( 8 );
+        $pdf->ensure_space( 108 );
+        $pdf->section_header( 'Paid Leads by Source', '', $accent );
+        $pdf->table( [ 'Source', 'Paid Leads', 'Share' ], $rows, [ 276, 120, 120 ], 9, 11, $accent, true );
+        $pdf->spacer( 12 );
     }
 
     private function pdf_paid_lead_details( $pdf, $settings, $period, $paid_leads, $accent ) {
