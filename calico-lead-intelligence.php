@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Calico Lead Intelligence
  * Description: Lead attribution and diagnostics for Gravity Forms, including first-touch and last-touch source tracking, campaign reporting, and WordPress dashboards.
- * Version: 4.5.31
+ * Version: 4.5.32
  * Update URI: https://github.com/CalicoDesignCo/calico-lead-intelligence
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -14,7 +14,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'CLI_VERSION', '4.5.31' );
+define( 'CLI_VERSION', '4.5.32' );
 define( 'CLI_CATALOG_VERSION', '2.3.4' );
 define( 'CLI_REPORT_STORAGE_VERSION', '2' );
 define( 'CLI_REPORT_CACHE_SCHEMA', '11' );
@@ -2081,7 +2081,7 @@ LEAD SOURCE
         }
         echo '</select><p class="description">An owner is required for Client and Stealth Mode. Selecting someone else transfers protected access immediately. The Access Owner and mode are site-specific and intentionally excluded from backups.</p></td></tr></tbody></table><p><button type="submit" class="button button-primary" name="cli_save_access_owner" value="1" onclick="return window.confirm(\'Save this Lead Intelligence access mode and owner? You may immediately lose protected access if another owner is selected.\');">Save Plugin Access</button></p></form></div>';
         $client_budget = $this->client_30_day_budget();
-        echo '<div class="cli-card cli-budget-settings"><h2>Client Lead Acquisition Budget</h2><p>Enter the client advertising budget for a 30-day period. Filtered dashboards and PDF reports prorate this amount by calendar day and divide it by paid leads to calculate average cost per lead.</p><form method="post">';
+        echo '<div class="cli-card cli-budget-settings"><h2>Client Lead Acquisition Budget</h2><p>Enter the client advertising budget for a 30-day period. The admin dashboard prorates this amount by calendar day and divides it by paid leads to calculate average cost per lead. This metric is not included in PDFs.</p><form method="post">';
         wp_nonce_field( 'cli_save_client_budget' );
         echo '<table class="form-table"><tbody><tr><th><label for="cli-client-30-day-budget">Client 30-Day Budget</label></th><td><span class="cli-currency-input"><span>$</span><input type="number" min="0" max="999999999.99" step="0.01" inputmode="decimal" id="cli-client-30-day-budget" name="cli_client_30_day_budget" value="' . esc_attr( $client_budget > 0 ? number_format( $client_budget, 2, '.', '' ) : '' ) . '" placeholder="0.00"></span><p class="description">Leave blank or enter 0 to disable budget-based CPL reporting.</p></td></tr></tbody></table><p><button type="submit" class="button button-primary" name="cli_save_client_budget" value="1">Save Client Budget</button></p></form></div>';
         echo '<div class="cli-card"><h2>Current Defaults</h2><ul><li>Attribution retention: 90 days</li><li>Session timeout: 30 minutes</li><li>First-touch and last-touch attribution: enabled</li><li>Customer/autoresponder notifications: always excluded</li></ul></div>';
@@ -2397,7 +2397,7 @@ LEAD SOURCE
         echo '<h3>Sections</h3><div class="cli-report-section-grid">';
         $section_labels = $this->report_section_labels();
         foreach ( $section_labels as $key => $label ) echo '<label><input type="checkbox" name="sections[]" value="' . esc_attr( $key ) . '" ' . checked( in_array( $key, $settings['sections'], true ), true, false ) . '> ' . esc_html( $label ) . '</label>';
-        echo '</div><h3>Report Metrics</h3><p><label><input type="checkbox" name="include_cost_per_lead" value="1" ' . checked( ! empty( $settings['include_cost_per_lead'] ), true, false ) . '> Include estimated Cost Per Lead in PDF reports</label></p><p class="description">Off by default. Uses the saved client budget; dashboard CPL and budget settings are unchanged.</p>';
+        echo '</div>';
         echo '<h3>Lead Details</h3><p><label><input type="checkbox" name="include_paid_leads" value="1" ' . checked( ! empty( $settings['include_paid_leads'] ), true, false ) . '> Include paid lead details below the Paid Leads summary in the PDF</label></p><p class="description">Includes date, name, email, mapped source, channel, mapped campaign, and form for paid leads in the reporting period. This may expose personal information and is off by default.</p>';
         echo '<p><button type="submit" class="button button-primary">Save Schedule</button></p></form>';
         echo '<hr><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
@@ -2451,7 +2451,6 @@ LEAD SOURCE
             'comparison_mode' => $comparison_mode,
             'compare' => 'off' !== $comparison_mode,
             'include_paid_leads' => ! empty( $_POST['include_paid_leads'] ),
-            'include_cost_per_lead' => ! empty( $_POST['include_cost_per_lead'] ),
             'business_name' => sanitize_text_field( wp_unslash( $_POST['business_name'] ?? get_bloginfo( 'name' ) ) ),
             'logo_id' => $logo_id,
             'agency_name' => sanitize_text_field( wp_unslash( $_POST['agency_name'] ?? 'Calico Design' ) ),
@@ -2510,7 +2509,6 @@ LEAD SOURCE
             'comparison_mode' => 'previous',
             'compare' => true,
             'include_paid_leads' => false,
-            'include_cost_per_lead' => false,
             'business_name' => get_bloginfo( 'name' ),
             'logo_id' => 0,
             'agency_name' => 'Calico Design',
@@ -2542,7 +2540,6 @@ LEAD SOURCE
         $settings['weekday'] = min( 7, max( 1, absint( $settings['weekday'] ?? 1 ) ) );
         $settings['week_start'] = min( 7, max( 1, absint( $settings['week_start'] ?? 7 ) ) );
         $settings['include_paid_leads'] = ! empty( $settings['include_paid_leads'] );
-        $settings['include_cost_per_lead'] = ! empty( $settings['include_cost_per_lead'] );
         $settings['logo_id'] = absint( $settings['logo_id'] ?? 0 );
         $settings['agency_name'] = sanitize_text_field( $settings['agency_name'] ?? 'Calico Design' ) ?: 'Calico Design';
         $settings['footer'] = sanitize_text_field( $settings['footer'] ?? '' );
@@ -2834,27 +2831,21 @@ LEAD SOURCE
         $comparison_short_label = 'year_over_year' === ( $settings['comparison_mode'] ?? '' ) ? 'same period last year' : 'previous period';
         if ( $previous_period ) $pdf->line( ucfirst( $this->comparison_mode_label( $settings['comparison_mode'] ?? 'previous' ) ) . ': ' . $previous_period['display'], 9, false );
         $pdf->spacer( 14 );
-        $include_cpl = ! empty( $settings['include_cost_per_lead'] );
-        $pdf->section_header( 'Executive Summary', $include_cpl ? 'A clear view of lead volume, paid performance, and estimated acquisition cost.' : 'A clear view of lead volume and paid performance.', $accent );
+        $pdf->section_header( 'Executive Summary', 'A clear view of lead volume and paid performance.', $accent );
         $paid_share = $stats['total'] ? round( ( (int) $stats['paid_total'] / (int) $stats['total'] ) * 100, 1 ) . '%' : '0%';
         $metrics = [
             [ 'value'=>(int) $stats['total'], 'label'=>'Total Leads' ],
             [ 'value'=>(int) $stats['paid_total'], 'label'=>'Paid Leads' ],
             [ 'value'=>$paid_share, 'label'=>'Paid Lead Share' ],
         ];
-        if ( $include_cpl ) {
-            $cpl = $this->cost_per_lead_calculation( $period, $stats['paid_total'] );
-            $metrics[] = [ 'value'=>$cpl['available'] ? '$' . number_format_i18n( $cpl['cost_per_lead'], 2 ) : 'Not set', 'label'=>'Est. Cost / Paid Lead' ];
-        }
         $pdf->metric_cards( $metrics, $accent );
-        $this->pdf_metric_line( $pdf, 'Total Leads', $stats['total'], $previous ? $previous['total'] : null, $accent, $comparison_short_label );
-        $this->pdf_metric_line( $pdf, 'Paid Leads', $stats['paid_total'], $previous ? $previous['paid_total'] : null, $accent, $comparison_short_label );
         $this->pdf_paid_lead_details( $pdf, $settings, $period, $paid_leads, $accent );
-        if ( $include_cpl ) $this->pdf_cost_per_lead_line( $pdf, $period, $stats['paid_total'], $accent );
 
         $labels = $this->report_section_labels();
         $panels = [];
-        foreach ( $settings['sections'] as $section ) {
+        $last = [ 'sources', 'channels' ];
+        $sections = array_merge( array_diff( $settings['sections'], $last ), array_intersect( $last, $settings['sections'] ) );
+        foreach ( $sections as $section ) {
             if ( ! isset( $labels[$section] ) ) continue;
             $items = array_slice( (array) ( $stats[$section] ?? [] ), 0, 15, true );
             $previous_items = $previous ? (array) ( $previous[$section] ?? [] ) : [];
@@ -2911,27 +2902,6 @@ LEAD SOURCE
             }
             $pdf->spacer( 12 );
         }
-    }
-
-    private function pdf_cost_per_lead_line( $pdf, $period, $paid_leads, $accent = '#2271b1' ) {
-        $cpl = $this->cost_per_lead_calculation( $period, $paid_leads );
-        if ( $cpl['available'] ) {
-            $budget = '$' . number_format_i18n( $cpl['period_budget'], 2 );
-            $cost = '$' . number_format_i18n( $cpl['cost_per_lead'], 2 );
-            $budget_type = 30 === (int) $cpl['days'] ? 'Budget' : 'Prorated Budget';
-            $pdf->result_card( 'Estimated Cost', 'Average Cost Per Lead Based on ' . $budget . ' ' . $budget_type . ': ' . $cost . ' per lead', $accent );
-            return;
-        }
-        $message = 'no_budget' === $cpl['reason']
-            ? 'no client 30-day budget is configured'
-            : ( 'no_paid_leads' === $cpl['reason'] ? 'no paid leads were recorded for this period' : 'the selected reporting period has no defined start date' );
-        $pdf->result_card( 'Estimated Cost', 'Average Cost Per Lead Based on Budget: Not available - ' . $message . '.', $accent );
-    }
-
-    private function pdf_metric_line( $pdf, $label, $current, $previous = null, $accent = '#2271b1', $comparison_label = 'previous period' ) {
-        $text = (int) $current . ' leads during this reporting period.';
-        if ( null !== $previous ) { $trend = $this->percentage_change( $current, $previous ); $text .= ' ' . $trend['label'] . ' vs ' . $comparison_label . '; comparison total: ' . (int) $previous . '.'; }
-        $pdf->result_card( $label, $text, $accent );
     }
 
     private function sanitize_report_accent_color( $color ) {

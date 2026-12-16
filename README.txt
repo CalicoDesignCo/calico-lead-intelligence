@@ -2,7 +2,7 @@
 Tags: gravity forms, lead attribution, analytics, campaigns, reporting
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 4.5.31
+Stable tag: 4.5.32
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -172,6 +172,9 @@ original submitted fields or stored tracking evidence. Backup restore is a
 separate explicit operation that can restore saved tracking metadata.
 
 == Changelog ==
+
+= 4.5.32 =
+* PDFs now show three summary cards followed by optional Paid Lead Details, with Lead Sources and Lead Channels last when selected. Cost Per Lead is dashboard-only, regardless of prior report settings.
 
 = 4.5.31 =
 * Hide estimated Cost Per Lead in PDFs by default; re-enable it in Scheduled Reports > Report Metrics.
@@ -403,6 +406,9 @@ separate explicit operation that can restore saved tracking metadata.
 
 == Upgrade Notice ==
 
+= 4.5.32 =
+PDFs now show three summary cards followed by optional Paid Lead Details, with Lead Sources and Lead Channels last when selected. Cost Per Lead is dashboard-only, regardless of prior report settings.
+
 = 4.5.31 =
 Newly generated PDFs omit Cost Per Lead unless enabled in Scheduled Reports.
 Existing report files, lead data, budgets, and dashboard metrics are unchanged.
@@ -441,7 +447,7 @@ Dashboard, Leads, CSV, and PDF reporting now preserve verified Meta paid acquisi
 Choose Custom Date Range in the dashboard Reporting Period filter to report on exact inclusive dates. Existing dashboard selections remain unchanged.
 = 4.5.21 =
 
-Open Lead Intelligence > Settings and enter the Client 30-Day Budget to enable filtered average paid-lead CPL on the dashboard and in PDF reports. Existing sites remain unconfigured until a budget is saved.
+Open Lead Intelligence > Settings and enter the Client 30-Day Budget to enable filtered average paid-lead CPL on the dashboard. Existing sites remain unconfigured until a budget is saved.
 = 4.5.20 =
 
 No settings changes are required. Paid Lead Details now uses available space after the preceding PDF section and moves to a new page only when needed.
