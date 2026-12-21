@@ -2,7 +2,7 @@
 Tags: gravity forms, lead attribution, analytics, campaigns, reporting
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 4.5.33
+Stable tag: 4.5.34
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -172,6 +172,9 @@ original submitted fields or stored tracking evidence. Backup restore is a
 separate explicit operation that can restore saved tracking metadata.
 
 == Changelog ==
+
+= 4.5.34 =
+* Keep a verified paid social acquisition when a later Later Link in Bio referral maps to the same platform. Reports use saved evidence without rewriting entries. Map Later Link in Bio to the correct platform in Sources; unrelated referrals and newer paid visits retain priority.
 
 = 4.5.33 =
 * PDFs now show Paid Leads by Source below the summary, with counts, shares of paid leads and a total. Individual lead details remain optional.
@@ -408,6 +411,9 @@ separate explicit operation that can restore saved tracking metadata.
 * Added reclassification support for the v4 data model.
 
 == Upgrade Notice ==
+
+= 4.5.34 =
+New reports can recover matching paid social visits from retained tracking evidence. No entry migration is required.
 
 = 4.5.33 =
 PDFs now show Paid Leads by Source below the summary, with counts, shares of paid leads and a total. Individual lead details remain optional.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Calico Lead Intelligence
  * Description: Lead attribution and diagnostics for Gravity Forms, including first-touch and last-touch source tracking, campaign reporting, and WordPress dashboards.
- * Version: 4.5.33
+ * Version: 4.5.34
  * Update URI: https://github.com/CalicoDesignCo/calico-lead-intelligence
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -14,10 +14,10 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'CLI_VERSION', '4.5.33' );
+define( 'CLI_VERSION', '4.5.34' );
 define( 'CLI_CATALOG_VERSION', '2.3.4' );
 define( 'CLI_REPORT_STORAGE_VERSION', '2' );
-define( 'CLI_REPORT_CACHE_SCHEMA', '11' );
+define( 'CLI_REPORT_CACHE_SCHEMA', '12' );
 define( 'CLI_FILE', __FILE__ );
 define( 'CLI_URL', plugin_dir_url( __FILE__ ) );
 
@@ -3237,6 +3237,11 @@ LEAD SOURCE
         $payload = json_decode( (string) gform_get_meta( $entry_id, 'cli_payload' ), true );
         $first = is_array( $payload ) && ! empty( $payload['first_touch'] ) && is_array( $payload['first_touch'] ) ? $payload['first_touch'] : [];
         $last  = is_array( $payload ) && ! empty( $payload['last_touch'] ) && is_array( $payload['last_touch'] ) ? $payload['last_touch'] : [];
+        if ( $first && $last ) {
+            $acquisition = $this->classify_touch( $first );
+            $selection = $this->last_non_direct_attribution( $acquisition, $this->classify_touch( $last ) );
+            if ( ! empty( $selection['bio_return'] ) ) return $acquisition + [ 'bio_return' => true ];
+        }
 
         // Historical releases stored the same attribution URL under several
         // different keys. Reclassification must inspect every saved location,
@@ -3387,6 +3392,10 @@ LEAD SOURCE
         $first_attribution = $first ? $this->classify_touch( $first ) : [];
         $last_attribution = $last ? $this->classify_touch( $last ) : [];
         $primary = $this->last_non_direct_attribution( $first_attribution, $last_attribution );
+        if ( ! empty( $primary['bio_return'] ) ) {
+            // Never backfill missing ad fields from the bio link.
+            return $this->campaign_attribution_from_urls( $first['landing_url'] ?? '', $first['external_referrer'] ?? '', $lead_source, $first );
+        }
         $ordered_touches = 'first' === ( $primary['touch'] ?? 'last' ) ? [ $first, $last ] : [ $last, $first ];
         $tagged_landings = [];
         foreach ( $ordered_touches as $touch ) {
@@ -3480,6 +3489,9 @@ LEAD SOURCE
         $payload = json_decode( (string) gform_get_meta( $entry_id, 'cli_payload' ), true );
         $first = is_array( $payload ) && ! empty( $payload['first_touch'] ) && is_array( $payload['first_touch'] ) ? $payload['first_touch'] : [];
         $last = is_array( $payload ) && ! empty( $payload['last_touch'] ) && is_array( $payload['last_touch'] ) ? $payload['last_touch'] : [];
+        if ( ! empty( $classification['bio_return'] ) ) {
+            return $this->campaign_attribution_from_touches( $first, [], $classification['source'] );
+        }
         $landing = $this->first_value( [ $last['landing_url'] ?? '', $first['landing_url'] ?? '', gform_get_meta( $entry_id, 'cli_landing_page' ), gform_get_meta( $entry_id, 'cli_conversion_page' ) ] );
         $referrer = $this->first_value( [ $last['external_referrer'] ?? '', $first['external_referrer'] ?? '', gform_get_meta( $entry_id, 'cli_external_referrer' ), gform_get_meta( $entry_id, 'cli_referrer' ) ] );
         if ( ! is_array( $entry ) && class_exists( 'GFAPI' ) ) { $entry = GFAPI::get_entry( $entry_id ); if ( is_wp_error( $entry ) ) $entry = null; }
@@ -3501,6 +3513,13 @@ LEAD SOURCE
     private function classify_touch( $touch, $fallback_touch = [] ) {
         $touch = is_array( $touch ) ? $touch : [];
         $fallback_touch = is_array( $fallback_touch ) ? $fallback_touch : [];
+        // A distinct bio referral must not inherit a paid medium or click ID.
+        if ( $fallback_touch && $touch && preg_match( '/linkin\.bio|later/i', implode( ' ', [
+            $touch['landing_url'] ?? '', $touch['external_referrer'] ?? '', $touch['utm_source'] ?? '',
+        ] ) ) ) {
+            $independent = $this->classify_touch( $touch );
+            if ( 'Later Link in Bio' === ( $independent['source'] ?? '' ) ) return $independent;
+        }
         $landing = $this->first_value( [ $touch['landing_url'] ?? '', $fallback_touch['landing_url'] ?? '' ] );
         $referrer = $this->first_value( [ $touch['external_referrer'] ?? '', $fallback_touch['external_referrer'] ?? '' ] );
         $landing_values = $this->extract_url_query_values( $landing );
@@ -4498,6 +4517,13 @@ LEAD SOURCE
         }
         $attribution = $this->normalize_customer_attribution( $source, $channel, $confidence );
         $payload = json_decode( (string) ( $meta['cli_payload'] ?? '' ), true );
+        if ( empty( $payload['first_touch']['landing_url'] ) && ! empty( $meta['cli_landing_page'] )
+            && 'Later Link in Bio' === ( ( $meta['cli_last_source'] ?? '' ) ?: $source )
+            && $this->url_has_attribution_evidence( $meta['cli_landing_page'] ) ) {
+            if ( ! is_array( $payload ) ) $payload = [];
+            if ( ! is_array( $payload['first_touch'] ?? null ) ) $payload['first_touch'] = [];
+            $payload['first_touch']['landing_url'] = $meta['cli_landing_page'];
+        }
         $payload = $this->enrich_attribution_from_entry_fields( is_array( $payload ) ? $payload : [], $entry, $form );
         $first_touch = is_array( $payload ) && ! empty( $payload['first_touch'] ) && is_array( $payload['first_touch'] ) ? $payload['first_touch'] : [];
         $last_touch = is_array( $payload ) && ! empty( $payload['last_touch'] ) && is_array( $payload['last_touch'] ) ? $payload['last_touch'] : [];
@@ -4524,6 +4550,7 @@ LEAD SOURCE
             }
         }
 
+        $current = [];
         if ( $first_current || $last_current ) {
             $current = $this->last_non_direct_attribution( $first_current, $last_current );
             if ( ! in_array( $current['source'], [ 'Unknown', 'Direct' ], true ) || in_array( $attribution['source'], [ 'Unknown', 'Direct' ], true ) ) {
@@ -4545,6 +4572,11 @@ LEAD SOURCE
         $landing_url = ( $meta['cli_landing_page'] ?? '' ) ?: ( $first_touch['landing_url'] ?? '' );
         $conversion_url = ( $meta['cli_conversion_page'] ?? '' ) ?: ( $payload['session']['current_url'] ?? '' );
         $campaign = $this->campaign_display_label_from_meta( $meta, $campaign_mappings );
+        if ( ! empty( $current['bio_return'] ) ) {
+            // Historical primary fields may describe the referral, not the ad.
+            $campaign = '';
+            $last_touch = [];
+        }
         if ( $first_touch || $last_touch ) {
             $recovered_campaign = $this->campaign_attribution_from_touches( $first_touch, $last_touch, $detected['source'] );
             $recovered_campaign_label = $this->campaign_display_label_from_meta( [
@@ -4911,6 +4943,16 @@ LEAD SOURCE
             return ! in_array( $attribution['source'], [ 'Direct', 'Unknown' ], true )
                 && ! in_array( $attribution['channel'], [ 'Direct', 'Unknown' ], true );
         };
+
+        // Only the site's explicit mapping establishes the bio link's platform.
+        if ( 'Paid' === $first_attribution['channel'] && 'Verified' === $first_attribution['confidence']
+            && in_array( $first_attribution['source'], [ 'Instagram', 'Facebook', 'TikTok', 'LinkedIn', 'Pinterest', 'X', 'YouTube' ], true )
+            && 'Later Link in Bio' === $last_attribution['source'] && 'Referral' === $last_attribution['channel'] ) {
+            $bio = $this->reporting_source_attribution( 'Later Link in Bio', 'Referral', $last_attribution['confidence'] );
+            if ( $bio['source'] === $first_attribution['source'] && 'Paid' !== $bio['channel'] ) {
+                return $first_attribution + [ 'touch' => 'first', 'bio_return' => true ];
+            }
+        }
 
         // A combined fbclid fallback is weaker than platform-specific
         // evidence, even when the ambiguous touch occurred later.

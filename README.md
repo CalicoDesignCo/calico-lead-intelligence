@@ -35,6 +35,10 @@ Browser storage, UTM/click identifiers, journeys, and optionally names/emails in
 
 GPL-2.0-or-later. See [LICENSE](LICENSE). Public source can be inspected, copied, and modified under those terms.
 
+## Version 4.5.34
+
+Keep a verified paid social acquisition when a later Later Link in Bio referral maps to the same platform. Reports use saved evidence without rewriting entries. Map Later Link in Bio to the correct platform in Sources; unrelated referrals and newer paid visits retain priority.
+
 ## Version 4.5.33
 
 PDFs now show Paid Leads by Source below the summary, with counts, shares of paid leads and a total. Individual lead details remain optional.
