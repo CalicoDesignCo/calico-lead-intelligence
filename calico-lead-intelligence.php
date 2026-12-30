@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Calico Lead Intelligence
  * Description: Lead attribution and diagnostics for Gravity Forms, including first-touch and last-touch source tracking, campaign reporting, and WordPress dashboards.
- * Version: 4.5.34
+ * Version: 4.5.35
  * Update URI: https://github.com/CalicoDesignCo/calico-lead-intelligence
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -14,7 +14,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) exit;
 
-define( 'CLI_VERSION', '4.5.34' );
+define( 'CLI_VERSION', '4.5.35' );
 define( 'CLI_CATALOG_VERSION', '2.3.4' );
 define( 'CLI_REPORT_STORAGE_VERSION', '2' );
 define( 'CLI_REPORT_CACHE_SCHEMA', '12' );
@@ -700,7 +700,7 @@ final class Calico_Lead_Intelligence {
         $lead_state = $this->extract_lead_state( $entry, $form );
         $visited_urls = isset( $session['visited_urls'] ) && is_array( $session['visited_urls'] ) ? $session['visited_urls'] : [];
         $unique_pages = $this->unique_page_count( $visited_urls );
-        $journey = $this->build_journey( $visited_urls );
+        $journey = $this->build_journey( $visited_urls, $session );
         $primary = $this->last_non_direct_attribution( $first, $last );
         $primary_touch = 'first' === $primary['touch'] ? $first : $last;
         $lead_source = $primary['source'];
@@ -828,9 +828,10 @@ final class Calico_Lead_Intelligence {
             'Campaign Medium' => $campaign['medium'],
             'Campaign Content / Ad' => $campaign['content'],
             'Campaign Term / Keyword' => $campaign['term'],
+            'ChatBot Assisted' => null !== $this->chat_position( $session ) ? 'Yes' : 'No',
             'Time on Site' => $this->format_time( $this->session_duration( $session ) ),
             'Unique Pages Viewed' => $this->unique_page_count( $session['visited_urls'] ?? [] ),
-            'Customer Journey' => $this->build_journey( $session['visited_urls'] ?? [] ),
+            'Customer Journey' => $this->build_journey( $session['visited_urls'] ?? [], $session ),
             'External Referrer' => $this->external_referrer_for_display( $last, $first ),
             'First Touch Source' => $first_reported['source'],
             'Last Touch Source' => $last_reported['source'],
@@ -1210,6 +1211,8 @@ LEAD SOURCE
                 'device' => substr( sanitize_text_field( (string) ( $session['device'] ?? '' ) ), 0, 32 ),
                 'browser' => substr( sanitize_text_field( (string) ( $session['browser'] ?? '' ) ), 0, 32 ),
             ];
+            $position = $this->chat_position( $session );
+            if ( null !== $position && $position <= count( $urls ) ) $clean['session']['chat_after'] = $position;
         }
 
         return $clean;
@@ -1584,6 +1587,7 @@ LEAD SOURCE
             'source' => isset( $_GET['cli_source'] ) ? sanitize_text_field( wp_unslash( $_GET['cli_source'] ) ) : '',
             'channel' => isset( $_GET['cli_channel'] ) ? sanitize_text_field( wp_unslash( $_GET['cli_channel'] ) ) : '',
             'form_id' => isset( $_GET['cli_form_id'] ) ? absint( $_GET['cli_form_id'] ) : 0,
+            'chatbot' => $this->chat_filter(),
         ];
         $start_utc = $context['period']['start_utc'];
         $end_utc = $context['period']['end_utc'];
@@ -1601,6 +1605,8 @@ LEAD SOURCE
         foreach ( $channel_options as $channel ) $extra_fields .= '<option value="' . esc_attr( $channel ) . '" ' . selected( $filters['channel'], $channel, false ) . '>' . esc_html( $channel ) . '</option>';
         $extra_fields .= '</select></div><div class="cli-filter-field"><label for="cli-leads-form">Form</label><select id="cli-leads-form" name="cli_form_id"><option value="0">All Forms</option>';
         foreach ( $forms as $form ) $extra_fields .= '<option value="' . esc_attr( $form['id'] ) . '" ' . selected( $filters['form_id'], (int) $form['id'], false ) . '>' . esc_html( $form['title'] ) . '</option>';
+        $extra_fields .= '</select></div><div class="cli-filter-field"><label for="cli-leads-chatbot">ChatBot Assisted</label><select id="cli-leads-chatbot" name="cli_chatbot"><option value="">All Leads</option>';
+        foreach ( [ 'yes'=>'Yes', 'no'=>'No' ] as $value => $label ) $extra_fields .= '<option value="' . $value . '" ' . selected( $filters['chatbot'], $value, false ) . '>' . $label . '</option>';
         $extra_fields .= '</select></div><a class="button" href="' . esc_url( admin_url( 'admin.php?page=calico-lead-intelligence-leads' ) ) . '">Reset</a>';
         $this->render_reporting_period_filter( 'calico-lead-intelligence-leads', $context, $extra_fields, false );
 
@@ -1614,6 +1620,7 @@ LEAD SOURCE
             'cli_source' => $filters['source'],
             'cli_channel' => $filters['channel'],
             'cli_form_id' => $filters['form_id'],
+            'cli_chatbot' => $filters['chatbot'],
         ];
         if ( $legacy_from || $legacy_to ) { $export_args['cli_from'] = $legacy_from; $export_args['cli_to'] = $legacy_to; }
         $filtered_export = wp_nonce_url( add_query_arg( $export_args, admin_url( 'admin-post.php' ) ), 'cli_export_leads' );
@@ -1626,16 +1633,16 @@ LEAD SOURCE
         $total_pages = max( 1, (int) ceil( $result['total'] / $per_page ) );
         $page_number = min( $page_number, $total_pages );
         $rows = array_slice( $result['rows'], ( $page_number - 1 ) * $per_page, $per_page );
-        echo '<div class="cli-card cli-live-results"><div class="cli-table-scroll"><table class="widefat striped"><thead><tr><th>Date</th><th>Name</th><th>Email</th><th>Source</th><th>Channel</th><th>Campaign</th><th>Form</th></tr></thead><tbody>';
+        echo '<div class="cli-card cli-live-results"><div class="cli-table-scroll"><table class="widefat striped"><thead><tr><th>Date</th><th>Name</th><th>Email</th><th>Source</th><th>Channel</th><th>Campaign</th><th>Form</th><th>ChatBot Assisted</th></tr></thead><tbody>';
         foreach ( $rows as $row ) {
             $email = $row['email'] ? '<a href="mailto:' . esc_attr( $row['email'] ) . '">' . esc_html( $row['email'] ) . '</a>' : '&mdash;';
-            echo '<tr><td>' . esc_html( $row['date'] ) . '</td><td>' . esc_html( $row['name'] ?: '—' ) . '</td><td>' . $email . '</td><td><span class="cli-badge cli-badge-small">' . esc_html( $row['source'] ) . '</span></td><td>' . esc_html( $row['channel'] ) . '</td><td>' . esc_html( $row['campaign'] ?: '—' ) . '</td><td>' . esc_html( $row['form'] ) . '</td></tr>';
+            echo '<tr><td>' . esc_html( $row['date'] ) . '</td><td>' . esc_html( $row['name'] ?: '—' ) . '</td><td>' . $email . '</td><td><span class="cli-badge cli-badge-small">' . esc_html( $row['source'] ) . '</span></td><td>' . esc_html( $row['channel'] ) . '</td><td>' . esc_html( $row['campaign'] ?: '—' ) . '</td><td>' . esc_html( $row['form'] ) . '</td><td>' . ( $row['chatbot'] ? 'Yes' : 'No' ) . '</td></tr>';
         }
-        if ( ! $rows ) echo '<tr><td colspan="7">No leads match these filters.</td></tr>';
+        if ( ! $rows ) echo '<tr><td colspan="8">No leads match these filters.</td></tr>';
         echo '</tbody></table></div></div>';
 
         if ( $total_pages > 1 ) {
-            $page_args = [ 'page'=>'calico-lead-intelligence-leads', 'cli_range'=>$context['range'], 'cli_start_month'=>$context['start_month'], 'cli_end_month'=>$context['end_month'], 'cli_source'=>$filters['source'], 'cli_channel'=>$filters['channel'], 'cli_form_id'=>$filters['form_id'] ];
+            $page_args = [ 'page'=>'calico-lead-intelligence-leads', 'cli_range'=>$context['range'], 'cli_start_month'=>$context['start_month'], 'cli_end_month'=>$context['end_month'], 'cli_source'=>$filters['source'], 'cli_channel'=>$filters['channel'], 'cli_chatbot'=>$filters['chatbot'], 'cli_form_id'=>$filters['form_id'] ];
             if ( $legacy_from || $legacy_to ) { $page_args['cli_from'] = $legacy_from; $page_args['cli_to'] = $legacy_to; }
             echo '<nav class="cli-live-pagination" aria-label="Leads pages">';
             if ( $page_number > 1 ) echo '<a class="button" href="' . esc_url( add_query_arg( array_merge( $page_args, [ 'cli_leads_page' => $page_number - 1 ] ), admin_url( 'admin.php' ) ) ) . '">&larr; Previous</a>';
@@ -1649,6 +1656,11 @@ LEAD SOURCE
         $value = trim( (string) $value );
         if ( ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $parts ) ) return '';
         return checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] ) ? $value : '';
+    }
+
+    private function chat_filter() {
+        $value = $_GET['cli_chatbot'] ?? '';
+        return in_array( $value, [ 'yes', 'no' ], true ) ? $value : '';
     }
 
     private function filtered_live_leads( $forms, $filters, $start_utc, $end_utc, $scan_limit_override = null ) {
@@ -1690,6 +1702,7 @@ LEAD SOURCE
                 if ( $exclude_unknowns && 'Unknown' === $report_entry['source'] ) continue;
                 if ( $filters['source'] && 0 !== strcasecmp( $filters['source'], $report_entry['source'] ) ) continue;
                 if ( $filters['channel'] && 0 !== strcasecmp( $filters['channel'], $report_entry['channel'] ) ) continue;
+                if ( ! empty( $filters['chatbot'] ) && ( 'yes' === $filters['chatbot'] ) !== $report_entry['chatbot'] ) continue;
                 $contact = $this->lead_contact_details( $entry, $form_map[ $form_id ] );
                 $rows[] = [
                     'entry_id' => $entry_id,
@@ -1704,6 +1717,7 @@ LEAD SOURCE
                     'landing' => $report_entry['landing'],
                     'conversion' => $report_entry['conversion'],
                     'journey' => implode( ' > ', (array) $report_entry['journey'] ),
+                    'chatbot' => $report_entry['chatbot'],
                     'form' => (string) $form_map[ $form_id ]['title'],
                 ];
             }
@@ -1729,6 +1743,7 @@ LEAD SOURCE
             'channel' => 'all' === $scope ? '' : sanitize_text_field( wp_unslash( $_GET['cli_channel'] ?? '' ) ),
             'form_id' => 'all' === $scope ? 0 : absint( $_GET['cli_form_id'] ?? 0 ),
             'include_unknowns' => 'all' === $scope,
+            'chatbot' => 'all' === $scope ? '' : $this->chat_filter(),
         ];
         $start_utc = null;
         $end_utc = null;
@@ -1756,9 +1771,9 @@ LEAD SOURCE
         header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
         $output = fopen( 'php://output', 'wb' );
         fwrite( $output, "\xEF\xBB\xBF" );
-        fputcsv( $output, [ 'Entry ID', 'Date', 'Name', 'Email', 'Source', 'Channel', 'Campaign', 'State', 'Landing Page', 'Conversion Page', 'Customer Journey', 'Form', 'Form ID' ], ',', '"', '\\' );
+        fputcsv( $output, [ 'Entry ID', 'Date', 'Name', 'Email', 'Source', 'Channel', 'Campaign', 'State', 'Landing Page', 'Conversion Page', 'Customer Journey', 'Form', 'Form ID', 'ChatBot Assisted' ], ',', '"', '\\' );
         foreach ( $result['rows'] as $row ) {
-            $values = [ $row['entry_id'], $row['date'], $row['name'], $row['email'], $row['source'], $row['channel'], $row['campaign'], $row['state'], $row['landing'], $row['conversion'], $row['journey'], $row['form'], $row['form_id'] ];
+            $values = [ $row['entry_id'], $row['date'], $row['name'], $row['email'], $row['source'], $row['channel'], $row['campaign'], $row['state'], $row['landing'], $row['conversion'], $row['journey'], $row['form'], $row['form_id'], $row['chatbot'] ? 'Yes' : 'No' ];
             $values = array_map( [ $this, 'csv_safe_cell' ], $values );
             fputcsv( $output, $values, ',', '"', '\\' );
         }
@@ -2399,6 +2414,7 @@ LEAD SOURCE
         foreach ( $section_labels as $key => $label ) echo '<label><input type="checkbox" name="sections[]" value="' . esc_attr( $key ) . '" ' . checked( in_array( $key, $settings['sections'], true ), true, false ) . '> ' . esc_html( $label ) . '</label>';
         echo '</div>';
         echo '<h3>Lead Details</h3><p><label><input type="checkbox" name="include_paid_leads" value="1" ' . checked( ! empty( $settings['include_paid_leads'] ), true, false ) . '> Include paid lead details below the Paid Leads summary in the PDF</label></p><p class="description">Includes date, name, email, mapped source, channel, mapped campaign, and form for paid leads in the reporting period. This may expose personal information and is off by default.</p>';
+        echo '<p><label><input type="checkbox" name="include_chatbot_leads" value="1" ' . checked( ! empty( $settings['include_chatbot_leads'] ), true, false ) . '> Include ChatBot-assisted lead details in the PDF</label></p><p class="description">Includes contact details for leads with a recorded ChattyCat message during this visit. Paid leads may appear in both lists. Off by default.</p>';
         echo '<p><button type="submit" class="button button-primary">Save Schedule</button></p></form>';
         echo '<hr><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
         wp_nonce_field( 'cli_send_test_report' );
@@ -2451,6 +2467,7 @@ LEAD SOURCE
             'comparison_mode' => $comparison_mode,
             'compare' => 'off' !== $comparison_mode,
             'include_paid_leads' => ! empty( $_POST['include_paid_leads'] ),
+            'include_chatbot_leads' => ! empty( $_POST['include_chatbot_leads'] ),
             'business_name' => sanitize_text_field( wp_unslash( $_POST['business_name'] ?? get_bloginfo( 'name' ) ) ),
             'logo_id' => $logo_id,
             'agency_name' => sanitize_text_field( wp_unslash( $_POST['agency_name'] ?? 'Calico Design' ) ),
@@ -2509,6 +2526,7 @@ LEAD SOURCE
             'comparison_mode' => 'previous',
             'compare' => true,
             'include_paid_leads' => false,
+            'include_chatbot_leads' => false,
             'business_name' => get_bloginfo( 'name' ),
             'logo_id' => 0,
             'agency_name' => 'Calico Design',
@@ -2540,6 +2558,7 @@ LEAD SOURCE
         $settings['weekday'] = min( 7, max( 1, absint( $settings['weekday'] ?? 1 ) ) );
         $settings['week_start'] = min( 7, max( 1, absint( $settings['week_start'] ?? 7 ) ) );
         $settings['include_paid_leads'] = ! empty( $settings['include_paid_leads'] );
+        $settings['include_chatbot_leads'] = ! empty( $settings['include_chatbot_leads'] );
         $settings['logo_id'] = absint( $settings['logo_id'] ?? 0 );
         $settings['agency_name'] = sanitize_text_field( $settings['agency_name'] ?? 'Calico Design' ) ?: 'Calico Design';
         $settings['footer'] = sanitize_text_field( $settings['footer'] ?? '' );
@@ -2707,12 +2726,12 @@ LEAD SOURCE
         ];
     }
 
-    private function report_paid_lead_rows( $period ) {
+    private function report_lead_rows( $period, $chatbot = false ) {
         $forms = GFAPI::get_forms( true );
         if ( ! $forms ) return [];
         $result = $this->filtered_live_leads(
             $forms,
-            [ 'source'=>'', 'channel'=>'Paid', 'form_id'=>0, 'include_unknowns'=>true ],
+            [ 'source'=>'', 'channel'=> $chatbot ? '' : 'Paid', 'chatbot'=> $chatbot ? 'yes' : '', 'form_id'=>0, 'include_unknowns'=> ! $chatbot ],
             $period['start_utc'],
             $period['end_utc'],
             0
@@ -2731,8 +2750,9 @@ LEAD SOURCE
         $report_stats = $this->get_stats_for_periods( $report_periods );
         $stats = $report_stats['current'];
         $previous = $previous_period ? $report_stats['previous'] : null;
-        $paid_leads = ! empty( $settings['include_paid_leads'] ) ? $this->report_paid_lead_rows( $period ) : [];
-        $pdf = $this->build_report_pdf( $settings, $period, $stats, $previous_period, $previous, $paid_leads );
+        $paid_leads = ! empty( $settings['include_paid_leads'] ) ? $this->report_lead_rows( $period ) : [];
+        $chatbot_leads = ! empty( $settings['include_chatbot_leads'] ) ? $this->report_lead_rows( $period, true ) : [];
+        $pdf = $this->build_report_pdf( $settings, $period, $stats, $previous_period, $previous, $paid_leads, $chatbot_leads );
         $dir = $this->reports_directory();
         if ( ! $this->ensure_reports_directory( $dir['path'] ) ) return false;
         $slug = sanitize_title( $settings['business_name'] ?: get_bloginfo( 'name' ) );
@@ -2747,7 +2767,7 @@ LEAD SOURCE
         $body = '<p>Your lead report summary for <strong>' . esc_html( $period['display'] ) . '</strong> is below.</p>';
         $body .= '<ul><li><strong>' . (int) $stats['total'] . '</strong> total leads</li><li><strong>' . (int) $stats['paid_total'] . '</strong> paid leads</li>';
         if ( $trend ) $body .= '<li><strong>' . esc_html( $trend['label'] ) . '</strong> ' . esc_html( strtolower( $this->comparison_mode_label( $settings['comparison_mode'] ?? 'previous' ) ) ) . '</li>';
-        $body .= '</ul><p>The attached PDF includes a detailed report of your leads for this time period.' . ( ! empty( $settings['include_paid_leads'] ) ? ' Paid lead contact details are included and should be handled securely.' : '' ) . '</p>';
+        $body .= '</ul><p>The attached PDF includes a detailed report of your leads for this time period.' . ( ! empty( $settings['include_paid_leads'] ) || ! empty( $settings['include_chatbot_leads'] ) ? ' Lead contact details are included and should be handled securely.' : '' ) . '</p>';
         $headers = [ 'Content-Type: text/html; charset=UTF-8' ];
         $sent = wp_mail( $settings['recipients'], $subject, $body, $headers, [ $path ] );
         $history = get_option( 'cli_report_history', [] );
@@ -2814,7 +2834,7 @@ LEAD SOURCE
         if ( false === $jpeg || ! is_array( $jpeg_size ) || empty( $jpeg_size[0] ) || empty( $jpeg_size[1] ) ) return null;
         return [ 'data' => $jpeg, 'width' => (int) $jpeg_size[0], 'height' => (int) $jpeg_size[1] ];
     }
-    private function build_report_pdf( $settings, $period, $stats, $previous_period, $previous, $paid_leads = [] ) {
+    private function build_report_pdf( $settings, $period, $stats, $previous_period, $previous, $paid_leads = [], $chatbot_leads = [] ) {
         $pdf = new CLI_Simple_PDF();
         $business = $settings['business_name'] ?: get_bloginfo( 'name' );
         $agency = sanitize_text_field( $settings['agency_name'] ?? 'Calico Design' ) ?: 'Calico Design';
@@ -2840,7 +2860,8 @@ LEAD SOURCE
         ];
         $pdf->metric_cards( $metrics, $accent );
         $this->pdf_paid_sources( $pdf, $stats, $accent );
-        $this->pdf_paid_lead_details( $pdf, $settings, $period, $paid_leads, $accent );
+        if ( ! empty( $settings['include_paid_leads'] ) ) $this->pdf_lead_details( $pdf, $period, $paid_leads, $accent, 'Paid' );
+        if ( ! empty( $settings['include_chatbot_leads'] ) ) $this->pdf_lead_details( $pdf, $period, $chatbot_leads, $accent, 'ChatBot-Assisted' );
 
         $labels = $this->report_section_labels();
         $panels = [];
@@ -2899,33 +2920,31 @@ LEAD SOURCE
         $pdf->spacer( 12 );
     }
 
-    private function pdf_paid_lead_details( $pdf, $settings, $period, $paid_leads, $accent ) {
-        if ( ! empty( $settings['include_paid_leads'] ) ) {
-            $pdf->spacer( 8 );
-            $pdf->ensure_space( 124 );
-            $pdf->section_header( 'Paid Lead Details', $period['display'] . ' | ' . count( $paid_leads ) . ' paid ' . ( 1 === count( $paid_leads ) ? 'lead' : 'leads' ), $accent );
-            $pdf->line( 'Contains personal information. Handle and share this report securely.', 8, false, 0, 14 );
-            $pdf->spacer( 5 );
-            if ( $paid_leads ) {
-                $table_rows = [];
-                foreach ( $paid_leads as $lead ) {
-                    $date = ! empty( $lead['date'] ) ? get_date_from_gmt( $lead['date'], 'Y-m-d H:i' ) : '';
-                    $table_rows[] = [
-                        $date,
-                        $lead['name'] ?: '-',
-                        $lead['email'] ?: '-',
-                        $lead['source'] ?: '-',
-                        $lead['channel'] ?: '-',
-                        $lead['campaign'] ?: '-',
-                        $lead['form'] ?: '-',
-                    ];
-                }
-                $pdf->table( [ 'Date', 'Name', 'Email', 'Source', 'Channel', 'Campaign', 'Form' ], $table_rows, [ 70, 70, 105, 60, 45, 105, 61 ], 7, 9, $accent );
-            } else {
-                $pdf->line( 'No paid leads were recorded for this reporting period.', 10, false );
+    private function pdf_lead_details( $pdf, $period, $leads, $accent, $kind ) {
+        $pdf->spacer( 8 );
+        $pdf->ensure_space( 124 );
+        $pdf->section_header( $kind . ' Lead Details', $period['display'] . ' | ' . count( $leads ) . ' ' . strtolower( $kind ) . ' ' . ( 1 === count( $leads ) ? 'lead' : 'leads' ), $accent );
+        $pdf->line( 'Contains personal information. Handle and share this report securely.', 8, false, 0, 14 );
+        $pdf->spacer( 5 );
+        if ( $leads ) {
+            $table_rows = [];
+            foreach ( $leads as $lead ) {
+                $date = ! empty( $lead['date'] ) ? get_date_from_gmt( $lead['date'], 'Y-m-d H:i' ) : '';
+                $table_rows[] = [
+                    $date,
+                    $lead['name'] ?: '-',
+                    $lead['email'] ?: '-',
+                    $lead['source'] ?: '-',
+                    $lead['channel'] ?: '-',
+                    $lead['campaign'] ?: '-',
+                    $lead['form'] ?: '-',
+                ];
             }
-            $pdf->spacer( 12 );
+            $pdf->table( [ 'Date', 'Name', 'Email', 'Source', 'Channel', 'Campaign', 'Form' ], $table_rows, [ 70, 70, 105, 60, 45, 105, 61 ], 7, 9, $accent );
+        } else {
+            $pdf->line( 'No ' . strtolower( $kind ) . ' leads were recorded for this reporting period.', 10, false );
         }
+        $pdf->spacer( 12 );
     }
 
     private function sanitize_report_accent_color( $color ) {
@@ -4562,13 +4581,9 @@ LEAD SOURCE
         $state = trim( (string) ( $meta['cli_lead_state'] ?? '' ) );
         if ( ! $state ) $state = $this->extract_lead_state( $entry, $form );
         $urls = is_array( $payload ) && ! empty( $payload['session']['visited_urls'] ) && is_array( $payload['session']['visited_urls'] ) ? $payload['session']['visited_urls'] : [];
+        $position = $this->chat_position( $payload['session'] ?? [] );
         $viewed = [];
-        foreach ( $urls as $url ) {
-            $label = $this->page_report_label( $url );
-            if ( $label ) $viewed[] = $label;
-        }
-        $journey = [];
-        foreach ( $viewed as $label ) if ( ! $journey || end( $journey ) !== $label ) $journey[] = $label;
+        $journey = $this->journey_steps( $urls, $position, true, $viewed );
         $landing_url = ( $meta['cli_landing_page'] ?? '' ) ?: ( $first_touch['landing_url'] ?? '' );
         $conversion_url = ( $meta['cli_conversion_page'] ?? '' ) ?: ( $payload['session']['current_url'] ?? '' );
         $campaign = $this->campaign_display_label_from_meta( $meta, $campaign_mappings );
@@ -4601,6 +4616,7 @@ LEAD SOURCE
             'conversion' => $this->page_report_label( $conversion_url ),
             'viewed' => $viewed,
             'journey' => $journey,
+            'chatbot' => null !== $position,
         ];
     }
 
@@ -4623,7 +4639,7 @@ LEAD SOURCE
         if ( $entry['landing'] ) $stats['landing_pages'][ $entry['landing'] ] = ( $stats['landing_pages'][ $entry['landing'] ] ?? 0 ) + 1;
         if ( $entry['conversion'] ) $stats['conversion_pages'][ $entry['conversion'] ] = ( $stats['conversion_pages'][ $entry['conversion'] ] ?? 0 ) + 1;
         foreach ( $entry['viewed'] as $label ) $stats['viewed_pages'][ $label ] = ( $stats['viewed_pages'][ $label ] ?? 0 ) + 1;
-        $assists = array_values( array_unique( (array) $entry['journey'] ) );
+        $assists = array_values( array_unique( (array) $entry['viewed'] ) );
         foreach ( $assists as $label ) {
             if ( $label && $label !== $entry['landing'] && $label !== $entry['conversion'] ) $stats['assisted_pages'][ $label ] = ( $stats['assisted_pages'][ $label ] ?? 0 ) + 1;
         }
@@ -4660,14 +4676,36 @@ LEAD SOURCE
         return count( $unique );
     }
 
-    private function build_journey( $urls ) {
-        if ( ! is_array( $urls ) || ! $urls ) return '';
-        $steps = [];
-        foreach ( $urls as $url ) {
-            $label = $this->page_title_from_url( $url );
-            if ( $label && ( ! $steps || end( $steps ) !== $label ) ) $steps[] = $label;
+    // Zero means that the interaction preceded the retained 50-page trail.
+    private function chat_position( $session ) {
+        $n = $session['chat_after'] ?? null;
+        $urls = $session['visited_urls'] ?? [];
+        return is_int( $n ) && $n >= 0 && $n <= 50 && is_array( $urls ) && $n <= count( $urls ) ? $n : null;
+    }
+
+    private function journey_steps( $urls, $position, $report, &$viewed ) {
+        $steps = 0 === $position ? [ 'ChatBot' ] : [];
+        $index = 0;
+        foreach ( (array) $urls as $url ) {
+            $label = $report ? $this->page_report_label( $url ) : $this->page_title_from_url( $url );
+            if ( $label ) {
+                $viewed[] = $label;
+                if ( ! $steps || end( $steps ) !== $label ) $steps[] = $label;
+            }
+            if ( ++$index === $position ) $steps[] = 'ChatBot';
         }
-        if ( count( $steps ) > 10 ) $steps = array_merge( array_slice( $steps, 0, 4 ), [ '…' ], array_slice( $steps, -5 ) );
+        return $steps;
+    }
+
+    private function build_journey( $urls, $session = [] ) {
+        $viewed = [];
+        $position = $this->chat_position( $session );
+        $steps = $this->journey_steps( $urls, $position, false, $viewed );
+        if ( count( $steps ) > 10 ) {
+            $middle = array_slice( $steps, 4, -5 );
+            $gap = null !== $position && in_array( 'ChatBot', $middle, true ) ? [ '…', 'ChatBot', '…' ] : [ '…' ];
+            $steps = array_merge( array_slice( $steps, 0, 4 ), $gap, array_slice( $steps, -5 ) );
+        }
         return implode( ' > ', $steps );
     }
 

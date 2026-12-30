@@ -2,13 +2,19 @@
 Tags: gravity forms, lead attribution, analytics, campaigns, reporting
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 4.5.34
+Stable tag: 4.5.35
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 CRM-friendly lead attribution, campaign reporting, and customer journeys for Gravity Forms.
 
 == Description ==
+
+A sent visitor message in the standard ChattyCat widget adds a ChatBot step to the current visit. Opening the widget, typing a draft, and restoring a conversation do not count. Lead Intelligence records only the step position, not chat text or a conversation ID. The assist does not change source, channel, campaign, page counts or paid status.
+
+Check ChatBot Assisted on internal notifications, in Leads (All Leads / Yes / No) and in CSV exports. No means no recorded assist, including older entries or visits without tracking. Use Scheduled Reports to opt into ChatBot-assisted lead details in PDFs. This includes contact information and can overlap paid lead details; only enable it for trusted recipients. Disable that option to remove the section from future reports.
+
+Requires browser tracking on the chat and form pages, a compatible ChattyCat widget and the same site/browser session. No historical backfill. Clear cached tracker scripts after updating if necessary.
 
 Version 4.5.29 adds an Access Owner-only temporary Pro testing unlock in Settings.
 Scheduled PDF reporting and custom agency branding require activation after upgrade.
@@ -172,6 +178,9 @@ original submitted fields or stored tracking evidence. Backup restore is a
 separate explicit operation that can restore saved tracking metadata.
 
 == Changelog ==
+
+= 4.5.35 =
+* Track ChattyCat assistance alongside attribution in notifications, journeys, Leads, CSV and opt-in PDF details.
 
 = 4.5.34 =
 * Keep a verified paid social acquisition when a later Later Link in Bio referral maps to the same platform. Reports use saved evidence without rewriting entries. Map Later Link in Bio to the correct platform in Sources; unrelated referrals and newer paid visits retain priority.
@@ -411,6 +420,9 @@ separate explicit operation that can restore saved tracking metadata.
 * Added reclassification support for the v4 data model.
 
 == Upgrade Notice ==
+
+= 4.5.35 =
+New visits can record ChattyCat assistance. No migration required. PDF details are off by default.
 
 = 4.5.34 =
 New reports can recover matching paid social visits from retained tracking evidence. No entry migration is required.

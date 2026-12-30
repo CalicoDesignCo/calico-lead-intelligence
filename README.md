@@ -35,6 +35,14 @@ Browser storage, UTM/click identifiers, journeys, and optionally names/emails in
 
 GPL-2.0-or-later. See [LICENSE](LICENSE). Public source can be inspected, copied, and modified under those terms.
 
+## Version 4.5.35 — ChattyCat assistance
+
+A sent visitor message in the standard ChattyCat widget adds a ChatBot step to the current visit. Opening the widget, typing a draft, and restoring a conversation do not count. Lead Intelligence records only the step position, not chat text or a conversation ID. The assist does not change source, channel, campaign, page counts or paid status.
+
+Check ChatBot Assisted on internal notifications, in Leads (All Leads / Yes / No) and in CSV exports. No means no recorded assist, including older entries or visits without tracking. Use Scheduled Reports to opt into ChatBot-assisted lead details in PDFs. This includes contact information and can overlap paid lead details; only enable it for trusted recipients. Disable that option to remove the section from future reports.
+
+Requires browser tracking on the chat and form pages, a compatible ChattyCat widget and the same site/browser session. No historical backfill. Clear cached tracker scripts after updating if necessary.
+
 ## Version 4.5.34
 
 Keep a verified paid social acquisition when a later Later Link in Bio referral maps to the same platform. Reports use saved evidence without rewriting entries. Map Later Link in Bio to the correct platform in Sources; unrelated referrals and newer paid visits retain priority.
